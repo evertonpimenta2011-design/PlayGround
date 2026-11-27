@@ -1,22 +1,346 @@
-import React, {useEffect,useMemo,useState} from 'react';
-import {createRoot} from 'react-dom/client';
-import { Play,Pause,RotateCcw,ChevronRight,Shield,Target,Trophy,Swords,MapPin,Settings,Home,Table2,Radio,Medal,Users } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  List, Table2, Trophy, UserRound, Play, Pause,
+  RotateCcw, Zap, ChevronRight, Radio, Target,
+} from 'lucide-react';
+import { MINIGAMES } from './data';
+import {
+  carregarEstado, salvarEstado, initialState, classificacao, makeRounds,
+  fixtureAtual, iniciarPartida, pausarPartida, tickAoVivo, proximoDesafio,
+  aplicarMinigame, aplicarTreino, finalizarRodada, avancarCopa,
+} from './game';
+import MinigameModal from './minigames';
+import Copas from './torneios';
 import './style.css';
 
-const clubData=[['Flamengo','FLA','#e53935'],['Palmeiras','PAL','#15803d'],['Cruzeiro','CRU','#2563eb'],['São Paulo','SAO','#d8d8d8'],['Bahia','BAH','#2764d9'],['Botafogo','BOT','#202020'],['Fortaleza','FOR','#d93232'],['Atlético-MG','CAM','#222'],['Fluminense','FLU','#8a2634'],['Bragantino','RBB','#ca1749'],['Grêmio','GRE','#1769aa'],['Internacional','INT','#cf2525'],['Corinthians','COR','#f0f0f0'],['Athletico-PR','CAP','#e73333'],['Juventude','JUV','#21754a'],['Cuiabá','CUI','#087f5b'],['Vitória','VIT','#ad2020'],['Santos','SAN','#dbcf4b'],['Atlético-GO','ACG','#ad2020'],['Criciúma','CRI','#f4b400']];
-const clubs=clubData.map((c,i)=>({id:i,name:c[0],short:c[1],color:c[2],p:0,j:0,v:0,e:0,d:0,gp:0,gc:0,pts:0,strong:72+(i*7)%20}));
-const names=['João','Maria','Alan','Alice','Lucas','Beatriz','Rafael','Sofia','Gabriel','Larissa','Pedro','Júlia','Matheus','Camila','Thiago','Mariana','Bruno','Isabela','Enzo','Helena'];
-const ias=['IA-Tática-01','IA-Reflexo-02','IA-Chute-03','IA-Defesa-04','IA-Estrategista-05','IA-Pressão-06','IA-ContraAtaque-07','IA-Goleiro-08'];
+const ABAS = [
+  { id: 'aoVivo', nome: 'Ao vivo', Icone: Radio },
+  { id: 'rodadas', nome: 'Rodadas', Icone: List },
+  { id: 'tabela', nome: 'Tabela', Icone: Table2 },
+  { id: 'copas', nome: 'Copas', Icone: Trophy },
+  { id: 'bvb', nome: 'BVB', Icone: UserRound },
+];
 
-function makeRounds(){let r=[]; for(let k=0;k<15;k++){let games=[];for(let i=0;i<10;i++){let a=(k+i)%20,b=(k+19-i)%20;if(a===b)b=(b+1)%20;games.push([a,b]);}r.push(games);}return r}
+function Badge({ time, size = 34 }) {
+  return <i className="badge" style={{ background: time.cor || time.color, width: size, height: size, fontSize: size * 0.28 }}>
+    {time.sigla || time.short}
+  </i>;
+}
 
-function Header({tab,setTab,reset}){return <header><div className="brand"><div className="brandMark">A</div><div><b>ARENA</b><span>SÉRIE A</span></div></div><nav>{[['Visão Geral','Home'],['Rodadas','Swords'],['Tabela','Table2'],['Libertadores','Trophy'],['Minigames','Target']].map(([x,ico])=>{const I={Home,Table2,Trophy,Target,Swords}[ico];return <button key={x} onClick={()=>setTab(x)} className={tab===x?'active':''}><I size={15}/>{x}</button>})}</nav><button className="reset" onClick={reset} title="Reiniciar"><RotateCcw size={16}/></button></header>}
+function Topo({ estado, aba }) {
+  const titulo = ABAS.find(a => a.id === aba)?.nome || 'Arena';
+  return (
+    <header className="topo">
+      <div className="topoLinha">
+        <div className="logo"><span>A</span><div><b>ARENA</b><small>SÉRIE A · 2026</small></div></div>
+        <div className="topoInfo">
+          <span className="rodadaPill">R{Math.min(estado.rodada + 1, 15)}/15</span>
+          <span className="ptsPill"><Zap size={12} fill="currentColor" /> {estado.bvb.pontos.toLocaleString('pt-BR')}</span>
+        </div>
+      </div>
+      <div className="topoTitulo"><h1>{titulo}</h1><small>{estado.temporadaEncerrada ? 'TEMPORADA ENCERRADA ✅' : 'CAMPEONATO EM ANDAMENTO'}</small></div>
+    </header>
+  );
+}
 
-function Pitch({a,b,minute,events,homeScore,awayScore}){const dots=[[50,50],[23,19],[50,16],[77,19],[12,48],[31,40],[50,39],[69,40],[88,48],[38,64],[62,64],[18,75],[82,75],[50,73],[43,57],[57,57]];return <div className="pitchWrap"><div className="pitchTop"><div><span className="liveDot"></span> TEMPO REAL <b>{minute}'</b></div><div className="scoreTop"><span style={{color:a.color}}>●</span>{a.short} <strong>{homeScore} - {awayScore}</strong> {b.short}<span style={{color:b.color}}>●</span></div><div>ÁR. IA</div></div><div className="pitch"><div className="half"></div><div className="centerCircle"></div><div className="box top"></div><div className="box bottom"></div><div className="goal top"></div><div className="goal bottom"></div>{dots.map((d,i)=>{const home=i<8;return <div key={i} className="player" style={{left:`${d[0]}%`,top:home?`${d[1]*.62+38}%`:`${d[1]*.62}%`,background:home?a.color:b.color,borderColor:home?a.color:b.color}}>{i<11?(i+1):''}</div>})}<div className="ball">●</div></div><div className="ticker"><Radio size={14}/><b>AO VIVO</b><span>{events[0]||'Bola rolando no estádio virtual...'}</span></div></div>}
+function Nav({ aba, setAba }) {
+  return (
+    <nav className="bottomNav">
+      {ABAS.map(({ id, nome, Icone }) => (
+        <button key={id} className={aba === id ? 'on' : ''} onClick={() => setAba(id)}>
+          <Icone size={19} strokeWidth={aba === id ? 2.6 : 2} />
+          <span>{nome}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
 
-function Table({teams,compact=false}){return <div className="panel tablePanel"><div className="panelTitle"><span>Classificação</span><span>Rodada atual</span></div><table><thead><tr><th>#</th><th>CLUBE</th><th>PTS</th><th>V</th><th>E</th><th>D</th><th>SG</th></tr></thead><tbody>{[...teams].sort((x,y)=>y.pts-x.pts||(y.gp-y.gc)-(x.gp-x.gc)).slice(0,compact?8:20).map((t,i,a)=>{let status=i<4?'lib':i<12?'sula':i>=16?'down':'';return <tr key={t.id}><td><b className={status}>{i+1}</b></td><td><i style={{background:t.color}}>{t.short}</i><span>{t.name}</span></td><td><b>{t.pts}</b></td><td>{t.v}</td><td>{t.e}</td><td>{t.d}</td><td>{t.gp-t.gc}</td></tr>})}</tbody></table></div>}
+function Pitch({ estado, fixture }) {
+  const a = estado.times[fixture.a], b = estado.times[fixture.b];
+  const min = estado.aoVivo.minuto;
+  const osc = Math.sin(min / 6) * 7;
+  const casa = [[150, 352], [72, 318], [128, 294], [184, 294], [236, 318], [58, 244], [118, 222], [182, 222], [242, 244], [122, 158], [180, 158]];
+  const fora = [[150, 68], [228, 102], [172, 126], [116, 126], [64, 102], [242, 176], [182, 198], [118, 198], [58, 176], [178, 262], [120, 262]];
+  const bolaX = 150 + Math.sin(min / 3.2) * 78;
+  const bolaY = 210 + Math.cos(min / 4.1) * 95;
+  return (
+    <svg className="pitch" viewBox="0 0 300 420" role="img" aria-label="Campo da partida em tempo real">
+      <defs>
+        <linearGradient id="grama" x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#2f7d49" /><stop offset=".5" stopColor="#347f4b" /><stop offset="1" stopColor="#276c3f" />
+        </linearGradient>
+        <pattern id="faixas" width="50" height="50" patternUnits="userSpaceOnUse">
+          <rect width="50" height="50" fill="url(#grama)" /><rect width="25" height="50" fill="#ffffff08" />
+        </pattern>
+      </defs>
+      <rect width="300" height="420" fill="url(#faixas)" />
+      <g stroke="#ffffffb5" strokeWidth="1.5" fill="none">
+        <rect x="7" y="7" width="286" height="406" />
+        <line x1="7" y1="210" x2="293" y2="210" />
+        <circle cx="150" cy="210" r="42" />
+        <circle cx="150" cy="210" r="2" fill="#fff" />
+        <rect x="78" y="7" width="144" height="62" />
+        <rect x="112" y="7" width="76" height="26" />
+        <rect x="78" y="351" width="144" height="62" />
+        <rect x="112" y="387" width="76" height="26" />
+        <circle cx="150" cy="52" r="2" fill="#fff" />
+        <circle cx="150" cy="368" r="2" fill="#fff" />
+        <path d="M7 28 A21 21 0 0 0 28 7" /><path d="M293 28 A21 21 0 0 1 272 7" />
+        <path d="M7 392 A21 21 0 0 1 28 413" /><path d="M293 392 A21 21 0 0 0 272 413" />
+        <line x1="78" y1="7" x2="78" y2="69" strokeDasharray="3 4" opacity=".35" />
+      </g>
+      <rect x="126" y="1" width="48" height="7" rx="2" fill="#ffffffdd" />
+      <rect x="126" y="412" width="48" height="7" rx="2" fill="#ffffffdd" />
+      <g className="zonaPressao" opacity=".2"><ellipse cx="150" cy="330" rx="105" ry="62" fill={a.color} /></g>
+      {fora.map(([x, y], i) => <g key={`f${i}`}><circle cx={x} cy={y + Math.sin((min + i) / 9) * 3} r="11" fill={b.color} stroke="#fff" strokeWidth="2" /><text x={x} y={y + 4 + Math.sin((min + i) / 9) * 3} textAnchor="middle" fontSize="8" fill="#fff" fontWeight="800">{i + 1}</text></g>)}
+      {casa.map(([x, y], i) => <g key={`c${i}`}><circle cx={x + osc * (i % 2 ? -1 : 1)} cy={y + Math.cos((min + i) / 8) * 3} r="11" fill={a.color} stroke="#fff" strokeWidth="2" />
+        <text x={x + osc * (i % 2 ? -1 : 1)} y={y + 4 + Math.cos((min + i) / 8) * 3} textAnchor="middle" fontSize="8" fill="#fff" fontWeight="800">{i + 1}</text>
+        {i === 10 && <circle cx={x + osc * -1} cy={y} r="15" fill="none" stroke="#c7ff75" strokeWidth="2" strokeDasharray="3 3" />}</g>)}
+      <circle cx={bolaX} cy={bolaY} r="4.5" fill="#fff" stroke="#173326" strokeWidth="1.5" />
+      <text x="150" y="205" textAnchor="middle" fontSize="7" fill="#ffffff88" fontWeight="800">BVB · MEIA-ATACANTE</text>
+    </svg>
+  );
+}
 
-function Overview({teams,round,playing,setPlaying,minute,events,scores}){const order=[...teams].sort((x,y)=>y.pts-x.pts||(y.gp-y.gc)-(x.gp-x.gc));return <main><section className="heroGrid"><div className="matchCard"><div className="matchHead"><span><b>{round+1}ª RODADA</b> • BRASILEIRÃO</span><span><span className="liveDot"></span> EM TEMPO REAL</span></div><Pitch a={clubs[scores.a]} b={clubs[scores.b]} minute={minute} events={events} homeScore={scores.hs} awayScore={scores.as}/></div><aside className="sideStack"><div className="panel stats"><div className="statTitle"><span>DESEMPENHO DA IA</span><Target size={16}/></div><div className="orb"><div><b>87</b><span>PONTOS IA</span></div></div><div className="iaBars"><div><span>ATAQUE</span><b>92%</b><i><em style={{width:'92%'}}></em></i></div><div><span>DEFESA</span><b>78%</b><i><em style={{width:'78%'}}></em></i></div><div><span>PRESSÃO</span><b>84%</b><i><em style={{width:'84%'}}></em></i></div></div></div></aside></section></main>}
+function AoVivo({ estado, setAba, setMg, onIniciar, onPausar, onFinalizar }) {
+  const f = fixtureAtual(estado);
+  const a = estado.times[f.a], b = estado.times[f.b];
+  const min = estado.aoVivo.minuto;
+  const proximo = estado.aoVivo.concluidos.length;
+  const vaga = [9, 23, 38, 54, 69, 83][proximo];
+  return (
+    <div className="tela">
+      <div className="card jogoCard">
+        <div className="placarTopo">
+          <div className="timeBloco"><Badge time={a} size={40} /><b>{a.short}</b></div>
+          <div className="placarCentro">
+            <span className={estado.aoVivo.andando ? 'live on' : 'live'}>{estado.aoVivo.andando ? '● AO VIVO' : '⚪ AGUARDANDO'}</span>
+            <strong>{estado.aoVivo.hs} <em>×</em> {estado.aoVivo.as}</strong>
+            <small>{String(min).padStart(2, '0')}' · {a.name} × {b.name}</small>
+          </div>
+          <div className="timeBloco"><Badge time={b} size={40} /><b>{b.short}</b></div>
+        </div>
+        <Pitch estado={estado} fixture={f} />
+        <div className="posseLinha"><span>{a.short}</span><div><i style={{ width: `${estado.aoVivo.posse}%` }} /><b style={{ left: `${estado.aoVivo.posse}%` }} /></div><span>{b.short}</span></div>
+        <div className="acoesJogo">
+          <button onClick={onIniciar} disabled={estado.temporadaEncerrada || estado.aoVivo.andando || estado.aoVivo.minuto > 0}><Play size={15} fill="currentColor" /> INICIAR</button>
+          <button onClick={onPausar} disabled={estado.temporadaEncerrada || estado.aoVivo.minuto === 0 || estado.aoVivo.minuto >= 90}><Pause size={15} fill="currentColor" /> {estado.aoVivo.andando ? 'PAUSAR' : 'RETOMAR'}</button>
+          <button className="sec" onClick={onFinalizar} disabled={estado.temporadaEncerrada}>
+            {estado.temporadaEncerrada ? 'TEMPORADA ENCERRADA ✅' : 'FINALIZAR RODADA'} <ChevronRight size={14} />
+          </button>
+        </div>
+      </div>
 
-function App(){const [tab,setTab]=useState('Visão Geral');const [teams,setTeams]=useState(clubs);const [round,setRound]=useState(0);const [playing,setPlaying]=useState(false);const [minute,setMinute]=useState(0);const [scores,setScores]=useState({a:0,b:1,hs:0,as:0});const [events,setEvents]=useState(['Arena preparada. O jogo está prestes a começar.']);const rounds=useMemo(makeRounds,[]);function reset(){setTeams(clubs.map(t=>({...t,p:0,j:0,v:0,e:0,d:0,gp:0,gc:0,pts:0})));setRound(0);setMinute(0);setPlaying(false);setScores({a:0,b:1,hs:0,as:0});setEvents(['Arena preparada. O jogo está prestes a começar.']);}useEffect(()=>{if(!playing)return;const id=setInterval(()=>{setMinute(m=>{if(m>=90){setPlaying(false);finishMatch();return 90}if(Math.random()<.025){setScores(s=>{let add=Math.random()<.52;return {...s,hs:s.hs+(add?1:0),as:s.as+(add?0:1)}});setEvents(e=>[Math.random()<.5?'✅ GOL! Finalização precisa no ângulo!':'⚪ Defesa incrível evita o gol!',...e].slice(0,4))}if(Math.random()<.09)setEvents(e=>[ias[Math.floor(Math.random()*ias.length)]+' disputa um lance decisivo.',...e].slice(0,4));return m+1})},350);return()=>clearInterval(id)},[playing]);function finishMatch(){setScores(s=>{const hg=s.hs,ag=s.as;setTeams(old=>old.map(t=>{let n={...t};if(t.id===s.a||t.id===s.b){n.j++;n.gp+=t.id===s.a?hg:ag;n.gc+=t.id===s.a?ag:hg;if(hg===ag){n.e++;n.pts++;n.p++}else if((t.id===s.a&&hg>ag)||(t.id===s.b&&ag>hg)){n.v++;n.pts+=3;n.p++}else n.d++;}return n}));if(round<14)setRound(r=>r+1);return s})}useEffect(()=>{if(playing){}},[minute]);const order=[...teams].sort((x,y)=>y.pts-x.pts||(y.gp-y.gc)-(x.gp-x.gc));return <><Header tab={tab} setTab={setTab} reset={reset}/><div className="controls"><button onClick={()=>{setMinute(0);setScores(s=>({...s,hs:0,as:0}));setPlaying(true);setEvents(['Bola no centro. Começa o confronto!'])}}><Play size={14} fill="currentColor"/> INICIAR</button><button onClick={()=>setPlaying(p=>!p)}>{playing?<Pause size={14} fill="currentColor"/>:<Play size={14} fill="currentColor"/>} {playing?'PAUSAR':'RETOMAR'}</button><span>RODADA <b>{round+1}</b> / 15</span></div>{tab==='Visão Geral'&&<><Overview teams={teams} round={round} playing={playing} setPlaying={setPlaying} minute={minute} events={events} scores={scores}/><div className="bottomGrid"><Table teams={teams} compact/><div className="panel next"><div className="panelTitle"><span>Próximo confronto</span><span>{round+1}ª rodada</span></div>{rounds[round].slice(0,4).map((g,i)=><div className="fixture" key={i}><div><i style={{background:clubs[g[0]].color}}>{clubs[g[0]].short}</i><span>{clubs[g[0]].name}</span></div><b>×</b><div><span>{clubs[g[1]].name}</span><i style={{background:clubs[g[1]].color}}>{clubs[g[1]].short}</i></div></div>)}</div></div></>} {tab==='Tabela'&&<div className="fullView"><Table teams={teams}/></div>}{tab==='Rodadas'&&<div className="fullView"><div className="panel fixtureView"><div className="panelTitle"><span>Calendário — 15 rodadas</span><span>Brasileirão Série A</span></div>{rounds.map((r,i)=><details key={i} open={i===round}><summary>Rodada {i+1}<span>{i===round?'AGORA':'PROGRAMAÇÃO'}</span></summary><div className="roundGrid">{r.map((g,j)=><div key={j}><i style={{background:clubs[g[0]].color}}>{clubs[g[0]].short}</i><b>×</b><i style={{background:clubs[g[1]].color}}>{clubs[g[1]].short}</i></div>)}</div></details>)}</div></div>}{tab==='Minigames'&&<div className="fullView"><div className="minigameGrid"><div className="panel challenge"><div className="panelTitle"><span>Desafio em tempo real</span><span>⚪ AGUARDANDO</span></div><div className="penalty"><div className="goalArea"><i></i><i></i><i></i><i></i><i></i><div className="keeper">GK</div></div><div className="spot">●</div></div><button onClick={()=>setEvents(['✅ Maria converteu o pênalti! +120 pontos IA','⚪ Nova cobrança preparada'])}>⚡ COBRAR PENALTI</button></div><div className="panel iaRank"><div className="panelTitle"><span>Ranking de agentes IA</span><span>PTS</span></div>{ias.map((x,i)=><div className="iaRow" key={x}><b>{i+1}</b><i>{x[3]}</i><span>{x}</span><strong>{987-i*71}</strong></div>)}</div></div></div>}{tab==='Libertadores'&&<div className="fullView"><div className="panel continental"><div class="new"/><div className="panelTitle"><span>Libertadores — Campo detalhado</span><span>FASE FINAL</span></div><div className="continentalContent"><div className="tacticalMap"><div className="libPitch"><div className="libCircle"></div><div className="libBox one"></div><div className="libBox two"></div>{Array.from({length:16}).map((_,i)=><div className="target" key={i} style={{left:`${[18,82,50,32,68,50,22,78,38,62,50,16,84,28,72,50][i]}%`,top:`${[12,12,20,28,28,38,45,45,55,55,65,72,72,82,82,92][i]}%`}}>{i+1}</div>)}</div></div><div className="bracket"><h3>Chaves eliminatórias</h3>{['Oitavas','Quartas','Semifinal','Final'].map((p,i)=><div className="stage" key={p}><span>{p}</span><div><b>{order[i]?.name||'A definir'}</b><em>1</em><b>{order[i+4]?.name||'A definir'}</b><em>1</em></div></div>)}</div></div></div></div>}<footer><span>ARENA CONTROL</span><span>Dados locais • Temporada 2026</span><span><span className="liveDot"></span> SERVIDORES OPERACIONAIS</span></footer></>}
-createRoot(document.getElementById('root')).render(<App/>);
+      <div className="card desafioCard">
+        <div className="cardHead"><span><Target size={16} /> DESAFIO EM TEMPO REAL</span><small>{estado.aoVivo.concluidos.length}/6</small></div>
+        <p>
+          {vaga
+            ? <>Próximo minigame no <b>{vaga}'</b>. BVB entra em campo para mudar o placar com habilidade.</>
+            : 'Todos os desafios desta partida foram concluídos. Boa!'}
+        </p>
+        <div className="desafioGrid">
+          {MINIGAMES.slice(0, 4).map(m => (
+            <button key={m.id} onClick={() => setMg({ slot: -1, meta: m })}>
+              <span style={{ background: m.cor }}>{m.icone}</span><small>{m.nome.split(' ')[0]}</small>
+            </button>
+          ))}
+          <button onClick={() => setAba('bvb')}><span style={{ background: '#5d7c6b' }}>＋</span><small>Ver todos</small></button>
+        </div>
+      </div>
+
+      <div className="card feedCard">
+        <div className="cardHead"><span><Radio size={16} /> NARRAÇÃO AO VIVO</span><small>ÚLTIMOS LANCES</small></div>
+        {estado.feed.slice(0, 6).map((e, i) => (
+          <div className="feedLinha" key={i}><em>{e.minuto}'</em><b className={e.simbolo === '✅' ? 'ok' : e.simbolo === '❌' ? 'ruim' : ''}>{e.simbolo}</b><span>{e.texto}</span></div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Rodadas({ estado, onFinalizar }) {
+  const jogos = useMemo(makeRounds, []);
+  return (
+    <div className="tela">
+      <div className="sectionTitle"><span>Calendário da Série A</span><small>15 RODADAS</small></div>
+      <div className="card rodadaCard">
+        <div className="cardHead"><span>Confrontos</span><small>Clique para expandir</small></div>
+        {jogos.map((rodada, ri) => (
+          <details key={ri} open={ri === Math.min(estado.rodada, 14)}>
+            <summary><b>RODADA {ri + 1}</b><span>{ri < estado.rodada ? '✅ CONCLUÍDA' : ri === estado.rodada ? '⚪ ATUAL' : 'AGUARDANDO'}</span></summary>
+            <div className="jogosRodada">
+              {rodada.map(([a, b], ji) => {
+                const r = estado.resultados[`${ri}-${ji}`];
+                return (
+                  <div className="jogoLinha" key={ji}>
+                    <span><Badge time={estado.times[a]} size={22} />{estado.times[a].short}</span>
+                    <b>{r ? `${r.hs} × ${r.as}` : '×'}</b>
+                    <span>{estado.times[b].short}<Badge time={estado.times[b]} size={22} /></span>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        ))}
+      </div>
+      {!estado.temporadaEncerrada && <button className="btnFull" onClick={onFinalizar}>SIMULAR E AVANÇAR RODADA ⚡</button>}
+    </div>
+  );
+}
+
+function Tabela({ estado }) {
+  const ordem = classificacao(estado.times, estado.resultados);
+  return (
+    <div className="tela">
+      <div className="sectionTitle"><span>Classificação</span><small>APÓS R{estado.rodada || 1}</small></div>
+      <div className="zonasResumo">
+        <span><i className="verde" /> Libertadores 1–4</span>
+        <span><i className="azul" /> Sul-Americana 5–12</span>
+        <span><i className="vermelho" /> Rebaixamento 17–20</span>
+      </div>
+      <div className="card tabelaCard">
+        <div className="tabelaHead"><span>#</span><span>CLUBE</span><span>P</span><span>V</span><span>E</span><span>SG</span></div>
+        {ordem.map((t, i) => {
+          const zona = i < 4 ? 'lib' : i < 12 ? 'sul' : i >= 16 ? 'down' : '';
+          return (
+            <div className={`tabelaLinha ${zona}`} key={t.id}>
+              <span>{i + 1}</span>
+              <span><Badge time={t} size={24} />{t.name}</span>
+              <b>{t.pts}</b><span>{t.v}</span><span>{t.e}</span><span>{t.gp - t.gc > 0 ? '+' : ''}{t.gp - t.gc}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Perfil({ estado, setMg, onTrocarTime }) {
+  const nivel = 1 + Math.floor(estado.bvb.xp / 600);
+  const progresso = (estado.bvb.xp % 600) / 6;
+  const totalAcertos = MINIGAMES.reduce((a, m) => a + estado.bvb.stats[m.id].acertos, 0);
+  return (
+    <div className="tela">
+      <div className="sectionTitle"><span>Área do BVB</span><small>JOGADOR HUMANO</small></div>
+      <div className="card perfilCard">
+        <div className="perfilTopo">
+          <div className="avatar">BVB</div>
+          <div><h2>BVB</h2><small>NÍVEL {nivel} · MEIA-ATACANTE</small><p>Clube atual: {estado.times[estado.bvb.time].name}</p></div>
+        </div>
+        <div className="xpLinha"><span>XP {estado.bvb.xp}</span><span>{(estado.bvb.xp % 600)}/600</span></div>
+        <div className="xpBar"><i style={{ width: `${progresso}%` }} /></div>
+        <div className="perfilStats">
+          <div><b>{estado.bvb.pontos.toLocaleString('pt-BR')}</b><small>PONTOS</small></div>
+          <div><b>{estado.bvb.gols}</b><small>GOLS</small></div>
+          <div><b>{totalAcertos}</b><small>ACERTOS</small></div>
+          <div><b>{estado.bvb.sequencia}</b><small>SEQUÊNCIA 🔥</small></div>
+        </div>
+        <label className="selectTime">Escolher clube
+          <select value={estado.bvb.time} onChange={e => onTrocarTime(Number(e.target.value))}>
+            {estado.times.map(t => <option value={t.id} key={t.id}>{t.name}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div className="sectionTitle"><span>Treinos disponíveis</span><small>9 MINIGAMES</small></div>
+      <div className="treinoLista">
+        {MINIGAMES.map(m => {
+          const s = estado.bvb.stats[m.id];
+          return (
+            <button className="treinoItem" key={m.id} onClick={() => setMg({ slot: -1, meta: m })}>
+              <span style={{ background: m.cor }}>{m.icone}</span>
+              <div><b>{m.nome}</b><small>{m.desc}</small><em>Melhor: {s.melhor} pts · {s.acertos} acertos</em></div>
+              <ChevronRight size={17} />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="sectionTitle"><span>Ranking das IAs</span><small>DUELOS EM TEMPO REAL</small></div>
+      <div className="card iaCard">
+        {[...estado.ia].sort((a, b) => b.pontos - a.pontos).map((ag, i) => (
+          <div className="iaLinha" key={ag.nome}>
+            <b>{i + 1}</b><span className="iaAvatar">{ag.nome.slice(3, 4)}</span>
+            <div><strong>{ag.nome}</strong><small>{ag.vitorias} duelos vencidos</small></div>
+            <em>{ag.pontos}</em>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [estado, setEstado] = useState(carregarEstado);
+  const [aba, setAba] = useState('aoVivo');
+  const [mg, setMg] = useState(null);
+
+  useEffect(() => salvarEstado(estado), [estado]);
+  useEffect(() => { document.body.style.overflow = mg ? 'hidden' : ''; return () => { document.body.style.overflow = ''; }; }, [mg]);
+  useEffect(() => {
+    if (!estado.aoVivo.andando || mg || estado.temporadaEncerrada) return;
+    const id = setInterval(() => setEstado(e => tickAoVivo(e)), 420);
+    return () => clearInterval(id);
+  }, [estado.aoVivo.andando, mg, estado.temporadaEncerrada]);
+  useEffect(() => {
+    if (mg || !estado.aoVivo.andando) return;
+    const prox = proximoDesafio(estado);
+    if (prox) setMg({ slot: prox.slot, meta: prox.meta });
+  }, [estado.aoVivo.minuto, estado.aoVivo.concluidos, mg, estado.aoVivo.andando]);
+
+  const iniciar = () => {
+    if (estado.temporadaEncerrada) return;
+    setEstado(e => iniciarPartida(e));
+  };
+  const finalizar = () => setEstado(e => finalizarRodada(e));
+  const pausar = () => setEstado(e => e.aoVivo.minuto > 0 ? pausarPartida(e) : e);
+  const trocarTime = id => setEstado(e => {
+    const novo = { ...e, bvb: { ...e.bvb, time: id } };
+    const partida = iniciarPartida(novo);
+    return { ...novo, aoVivo: { ...partida.aoVivo, andando: false } };
+  });
+  const concluirMg = (score, sucesso, detalhe) => {
+    if (!mg) return;
+    setEstado(e => {
+      if (mg.slot >= 0 && e.aoVivo.concluidos.includes(mg.slot)) return e;
+      return mg.slot === -1
+        ? aplicarTreino(e, mg.meta, score, sucesso, detalhe)
+        : aplicarMinigame(e, mg.slot, mg.meta, score, sucesso, detalhe);
+    });
+    setMg(null);
+  };
+  const pularMg = () => {
+    if (!mg) return;
+    if (mg.slot >= 0) {
+      setEstado(e => e.aoVivo.concluidos.includes(mg.slot) ? e : ({
+        ...e,
+        aoVivo: { ...e.aoVivo, concluidos: [...new Set([...e.aoVivo.concluidos, mg.slot])] },
+        feed: [{ simbolo: '⚪', texto: `BVB pulou o desafio ${mg.meta.nome}.`, minuto: String(e.aoVivo.minuto).padStart(2, '0') }, ...e.feed].slice(0, 40),
+      }));
+    }
+    setMg(null);
+  };
+  const reiniciar = () => {
+    if (window.confirm('Reiniciar toda a temporada? Progresso do BVB será perdido.')) setEstado(initialState());
+  };
+
+  return (
+    <div className="app">
+      <Topo estado={estado} aba={aba} />
+      <main>
+        {aba === 'aoVivo' && <AoVivo estado={estado} setAba={setAba} setMg={setMg} onIniciar={iniciar} onPausar={pausar} onFinalizar={finalizar} />}
+        {aba === 'rodadas' && <Rodadas estado={estado} onFinalizar={finalizar} />}
+        {aba === 'tabela' && <Tabela estado={estado} />}
+        {aba === 'copas' && <Copas estado={estado} onAvancar={(chave, esperado) => setEstado(e => avancarCopa(e, chave, esperado))} />}
+        {aba === 'bvb' && <Perfil estado={estado} setMg={setMg} onTrocarTime={trocarTime} />}
+        <button className="resetBtn" onClick={reiniciar}><RotateCcw size={14} /> REINICIAR TEMPORADA</button>
+      </main>
+      <Nav aba={aba} setAba={setAba} />
+      {mg && <MinigameModal meta={mg.meta} onClose={pularMg} onDone={concluirMg} />}
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')).render(<App />);
